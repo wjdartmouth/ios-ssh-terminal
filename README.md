@@ -6,7 +6,7 @@ Passwords and private keys are stored in the iOS Keychain. Host profiles and tru
 
 ## Open the project
 
-1. Clone this repository on a Mac with Xcode 16 or newer (Xcode 26 matches the SwiftTerm 1.99 release used here).
+1. Clone this repository on a Mac with Xcode 26 or newer. SwiftTerm 1.99.6 needs the Swift 6.2 package tools that ship with Xcode 26.
 2. Open `Berth.xcodeproj`.
 3. Wait for Swift Package Manager to resolve **SwiftTerm**, **Citadel**, and the local **BerthKit** package. The first resolve downloads SwiftNIO and swift-crypto as well.
 4. Select the **Berth** scheme.
@@ -34,7 +34,7 @@ On a physical device, use the same scheme, select your iPhone or iPad, and trust
 
 ## What was verified here
 
-On a Mac with Xcode 16 or newer:
+On a Mac with Xcode 26 or newer:
 
 ```bash
 cd Packages/BerthKit
