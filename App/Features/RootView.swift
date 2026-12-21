@@ -17,7 +17,8 @@ struct RootView: View {
                 selection: $selection,
                 activeSession: session,
                 onNew: { editor = .newHost },
-                onEdit: { editor = .edit($0) }
+                onEdit: { editor = .edit($0) },
+                onSettings: { showSettings = true }
             )
             .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 460)
         } detail: {
@@ -36,9 +37,13 @@ struct RootView: View {
             guard let profile = app.hosts.first(where: { $0.id == id }) else { return }
             open(profile)
         }
-        .onChange(of: app.hosts.map(\.id)) { _, ids in
+        .onChange(of: app.hosts) { _, hosts in
+            let ids = hosts.map(\.id)
+            if let session, let updated = hosts.first(where: { $0.id == session.profile.id }) {
+                session.updateProfile(updated)
+            }
             guard let session, !ids.contains(session.profile.id) else { return }
-            session.disconnect()
+            session.shutdown()
             self.session = nil
             if let selection, !ids.contains(selection) {
                 self.selection = nil
@@ -96,7 +101,7 @@ struct RootView: View {
             }
             return
         }
-        session?.disconnect()
+        session?.shutdown()
         guard let created = app.makeSession(for: profile) else { return }
         session = created
         created.connect()

@@ -20,6 +20,7 @@ actor CitadelChannel: SSHChannel {
     private var didFinish = false
     private var didFinishOutput = false
     private var pumpTask: Task<Void, Never>?
+    private var closeClient: (@Sendable () async -> Void)?
     private var columns = 80
     private var rows = 24
     private var pixelWidth = 0
@@ -32,8 +33,9 @@ actor CitadelChannel: SSHChannel {
         outputContinuation = pair.continuation
     }
 
-    func attach(_ task: Task<Void, Never>) {
+    func attach(_ task: Task<Void, Never>, closeClient: @escaping @Sendable () async -> Void) {
         pumpTask = task
+        self.closeClient = closeClient
     }
 
     func waitUntilReady() async throws {
@@ -69,10 +71,16 @@ actor CitadelChannel: SSHChannel {
             group.addTask {
                 for await command in stream {
                     switch command {
-                    case .write(let data):
-                        var buffer = ByteBufferAllocator().buffer(capacity: data.count)
-                        buffer.writeBytes(data)
-                        try await handles.outbound.write(buffer)
+                    case .write(let data, let reply):
+                        do {
+                            var buffer = ByteBufferAllocator().buffer(capacity: data.count)
+                            buffer.writeBytes(data)
+                            try await handles.outbound.write(buffer)
+                            reply.succeed()
+                        } catch {
+                            reply.fail(error)
+                            throw error
+                        }
                     case .resize(let columns, let rows, let pixelWidth, let pixelHeight, let reply):
                         do {
                             try await handles.outbound.changeSize(
@@ -81,9 +89,9 @@ actor CitadelChannel: SSHChannel {
                                 pixelWidth: pixelWidth,
                                 pixelHeight: pixelHeight
                             )
-                            reply?.succeed()
+                            reply.succeed()
                         } catch {
-                            reply?.fail(error)
+                            reply.fail(error)
                             throw error
                         }
                     case .stop:
@@ -97,8 +105,9 @@ actor CitadelChannel: SSHChannel {
     }
 
     func write(_ data: Data) async throws {
-        guard !didFinish, let commands else { throw SSHTransportError.remoteClosed }
-        commands.yield(.write(data))
+        try await enqueue { reply in
+            .write(data, reply)
+        }
     }
 
     func resize(columns: Int, rows: Int, pixelWidth: Int, pixelHeight: Int) async throws {
@@ -106,19 +115,18 @@ actor CitadelChannel: SSHChannel {
         self.rows = rows
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
-        guard !didFinish else { return }
-        commands?.yield(.resize(columns, rows, pixelWidth, pixelHeight, nil))
+        try await enqueue { reply in
+            .resize(columns, rows, pixelWidth, pixelHeight, reply)
+        }
     }
 
     func probeKeepAlive() async throws {
-        guard !didFinish, commands != nil else { throw SSHTransportError.networkLost }
-        let reply = Reply()
-        pendingReplies.append(reply)
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            reply.continuation = continuation
-            self.commands?.yield(.resize(self.columns, self.rows, self.pixelWidth, self.pixelHeight, reply))
-        }
-        pendingReplies.removeAll { $0 === reply }
+        try await resize(
+            columns: columns,
+            rows: rows,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight
+        )
     }
 
     func close() async {
@@ -131,6 +139,7 @@ actor CitadelChannel: SSHChannel {
         commands?.finish()
         pumpTask?.cancel()
         finish(nil)
+        await closeSSHClient()
     }
 
     func finish(_ error: Error?) {
@@ -149,6 +158,23 @@ actor CitadelChannel: SSHChannel {
             reply.fail(error ?? SSHTransportError.remoteClosed)
         }
         commands?.finish()
+    }
+
+    private func enqueue(_ make: (Reply) -> Command) async throws {
+        guard !didFinish, commands != nil else { throw SSHTransportError.remoteClosed }
+        let reply = Reply()
+        pendingReplies.append(reply)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            reply.continuation = continuation
+            self.commands?.yield(make(reply))
+        }
+        pendingReplies.removeAll { $0 === reply }
+    }
+
+    private func closeSSHClient() async {
+        let closer = closeClient
+        closeClient = nil
+        await closer?()
     }
 
     private func markReady() {
@@ -178,14 +204,14 @@ actor CitadelChannel: SSHChannel {
 
     private static func bytes(from event: ExecCommandOutput) -> Data {
         switch event {
-        case .stdout(var buffer), .stderr(var buffer):
+        case .stdout(let buffer), .stderr(let buffer):
             return Data(buffer.readableBytesView)
         }
     }
 
     private enum Command: Sendable {
-        case write(Data)
-        case resize(Int, Int, Int, Int, Reply?)
+        case write(Data, Reply)
+        case resize(Int, Int, Int, Int, Reply)
         case stop
     }
 }
@@ -212,4 +238,16 @@ private final class Reply: @unchecked Sendable {
 private struct PTYHandles: @unchecked Sendable {
     var inbound: TTYOutput
     var outbound: TTYStdinWriter
+}
+
+final class SSHClientBox: @unchecked Sendable {
+    let client: SSHClient
+
+    init(_ client: SSHClient) {
+        self.client = client
+    }
+
+    func close() async {
+        try? await client.close()
+    }
 }

@@ -173,7 +173,7 @@ public struct TerminalPreferences: Codable, Equatable, Sendable {
         cursorBlink: true,
         keepAliveSeconds: 30,
         scrollbackLines: 10_000,
-        allowRemoteClipboardWrite: true,
+        allowRemoteClipboardWrite: false,
         bellEnabled: true
     )
 

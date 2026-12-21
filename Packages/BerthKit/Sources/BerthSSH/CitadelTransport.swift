@@ -59,22 +59,27 @@ public struct CitadelTransport: SSHTransport {
             ])
         )
 
+        let box = SSHClientBox(client)
         let channel = CitadelChannel()
         let task = Task {
             do {
-                try await client.withPTY(pty) { inbound, outbound in
+                try await box.client.withPTY(pty) { inbound, outbound in
                     try await channel.pump(inbound: inbound, outbound: outbound)
                 }
                 await channel.finish(nil)
             } catch {
                 await channel.finish(error)
             }
+            await box.close()
         }
-        await channel.attach(task)
+        await channel.attach(task) {
+            await box.close()
+        }
         do {
             try await channel.waitUntilReady()
         } catch {
             task.cancel()
+            await channel.close()
             throw Self.map(error)
         }
         return channel

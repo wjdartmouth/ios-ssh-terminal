@@ -7,6 +7,7 @@ struct HostListView: View {
     var activeSession: SessionModel?
     var onNew: () -> Void
     var onEdit: (HostProfile) -> Void
+    var onSettings: () -> Void
 
     @State private var query = ""
     @State private var pendingDelete: HostProfile?
@@ -45,6 +46,10 @@ struct HostListView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Host", systemImage: "plus", action: onNew)
                     .accessibilityLabel("New Host")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Settings", systemImage: "gearshape", action: onSettings)
+                .accessibilityLabel("Settings")
             }
         }
         .confirmationDialog(

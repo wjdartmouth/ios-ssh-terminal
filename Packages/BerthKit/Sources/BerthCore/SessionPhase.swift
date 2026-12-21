@@ -204,9 +204,11 @@ public enum SessionReducer {
         switch (phase, event) {
         case (.disconnecting, .failed), (.disconnecting, .transportClosed):
             return .idle
+        case (.idle, .failed(let failure)):
+            return .failed(failure)
         case (_, .failed(let failure)):
             switch phase {
-            case .idle, .disconnecting:
+            case .disconnecting:
                 return phase
             default:
                 return .failed(failure)

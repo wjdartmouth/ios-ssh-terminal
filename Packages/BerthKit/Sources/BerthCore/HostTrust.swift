@@ -79,6 +79,11 @@ public actor KnownHostStore {
         try persist()
     }
 
+    public func remove(id: String) throws {
+        records.removeAll { $0.id == id }
+        try persist()
+    }
+
     private func persist() throws {
         let directory = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

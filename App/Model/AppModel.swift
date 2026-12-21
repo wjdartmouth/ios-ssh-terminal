@@ -12,6 +12,7 @@ final class AppModel {
     let secrets: any SecretStoring
 
     private(set) var hosts: [HostProfile] = []
+    private(set) var trustedHostKeys: [HostKeyRecord] = []
     var preferences = TerminalPreferences.default
     private(set) var loadError: String?
     private(set) var isReady = false
@@ -25,9 +26,12 @@ final class AppModel {
         if let directory {
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                profileStore = try ProfileStore(fileURL: directory.appendingPathComponent("profiles.json"))
-                knownHosts = try KnownHostStore(fileURL: directory.appendingPathComponent("known-hosts.json"))
-                preferenceStore = try PreferenceStore(fileURL: directory.appendingPathComponent("preferences.json"))
+                let loadedProfiles = try ProfileStore(fileURL: directory.appendingPathComponent("profiles.json"))
+                let loadedHosts = try KnownHostStore(fileURL: directory.appendingPathComponent("known-hosts.json"))
+                let loadedPreferences = try PreferenceStore(fileURL: directory.appendingPathComponent("preferences.json"))
+                profileStore = loadedProfiles
+                knownHosts = loadedHosts
+                preferenceStore = loadedPreferences
             } catch {
                 profileStore = nil
                 knownHosts = nil
@@ -57,15 +61,11 @@ final class AppModel {
             isReady = false
             return
         }
-        do {
-            hosts = try await profileStore.all()
-            preferences = try await preferenceStore.load()
-            loadError = nil
-            isReady = true
-        } catch {
-            loadError = error.localizedDescription
-            isReady = false
-        }
+        hosts = await profileStore.all()
+        preferences = await preferenceStore.load()
+        await refreshTrustedHostKeys()
+        loadError = nil
+        isReady = true
     }
 
     func flags(for profile: HostProfile) async -> SecretFlags {
@@ -80,28 +80,42 @@ final class AppModel {
     func save(draft: ProfileDraft, existingID: UUID?) async throws -> HostProfile {
         guard let profileStore else { throw ProfileSaveError.missing }
         let saved = try await profileStore.save(draft: draft, existingID: existingID, secrets: secrets)
-        hosts = try await profileStore.all()
+        hosts = await profileStore.all()
         return saved
     }
 
     func delete(id: UUID) async throws {
         guard let profileStore else { throw ProfileSaveError.missing }
+        let doomed = await profileStore.profile(id: id)
         try await profileStore.delete(id: id, secrets: secrets)
-        hosts = try await profileStore.all()
+        hosts = await profileStore.all()
+        if let doomed {
+            await forgetHostKeysIfUnused(hostname: doomed.hostname, port: doomed.port)
+        }
     }
 
     @discardableResult
     func duplicate(id: UUID) async throws -> HostProfile {
         guard let profileStore else { throw ProfileSaveError.missing }
         let copy = try await profileStore.duplicate(id: id, secrets: secrets)
-        hosts = try await profileStore.all()
+        hosts = await profileStore.all()
         return copy
     }
 
     func markConnected(id: UUID, at date: Date) async {
         guard let profileStore else { return }
         try? await profileStore.markConnected(id: id, at: date)
-        hosts = (try? await profileStore.all()) ?? hosts
+        hosts = await profileStore.all()
+    }
+
+    func forgetHostKey(_ record: HostKeyRecord) async {
+        guard let knownHosts else { return }
+        try? await knownHosts.remove(id: record.id)
+        await refreshTrustedHostKeys()
+    }
+
+    func refreshTrustedHostKeys() async {
+        trustedHostKeys = await knownHosts?.all() ?? []
     }
 
     func updatePreferences(_ value: TerminalPreferences) async {
@@ -120,13 +134,24 @@ final class AppModel {
             preferences: { [weak self] in
                 self?.preferences ?? .default
             },
+            loadProfile: {
+                await profileStore.profile(id: profile.id) ?? profile
+            },
             loadCredential: {
                 let current = await profileStore.profile(id: profile.id) ?? profile
                 return try await profileStore.credential(for: current, secrets: secrets)
             },
             onConnected: { [weak self] date in
                 await self?.markConnected(id: profile.id, at: date)
+                await self?.refreshTrustedHostKeys()
             }
         )
+    }
+
+    private func forgetHostKeysIfUnused(hostname: String, port: Int) async {
+        let stillUsed = hosts.contains { $0.hostname == hostname && $0.port == port }
+        guard !stillUsed, let knownHosts else { return }
+        try? await knownHosts.remove(hostname: hostname, port: port)
+        await refreshTrustedHostKeys()
     }
 }

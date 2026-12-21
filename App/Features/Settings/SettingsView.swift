@@ -84,11 +84,42 @@ struct SettingsView: View {
                         get: { app.preferences.bellEnabled },
                         set: { value in update { $0.bellEnabled = value } }
                     ))
-                    Text("Programs on the server can ask to set the clipboard with OSC 52. Reads from the server stay denied.")
+                    Text("Off by default. Programs on the server can ask to set the clipboard with OSC 52. Reads from the server stay denied.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } header: {
                     Text("Terminal")
+                }
+
+                Section {
+                    if app.trustedHostKeys.isEmpty {
+                        Text("No trusted servers yet. Berth asks before it stores a fingerprint.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(app.trustedHostKeys) { record in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(record.port == 22 ? record.hostname : "\(record.hostname):\(record.port)")
+                                    .font(.body.weight(.semibold))
+                                Text(record.keyType)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                Text(record.fingerprintSHA256)
+                                    .font(.caption.monospaced())
+                                    .textSelection(.enabled)
+                            }
+                            .swipeActions {
+                                Button("Forget", role: .destructive) {
+                                    Task { await app.forgetHostKey(record) }
+                                }
+                            }
+                        }
+                    }
+                    Text("Forget a key if the server was rebuilt. The next connection asks you to trust the fingerprint again.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("Trusted servers")
                 }
 
                 Section {
@@ -120,6 +151,7 @@ struct SettingsView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .task { await app.refreshTrustedHostKeys() }
         }
     }
 

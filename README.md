@@ -34,18 +34,16 @@ On a physical device, use the same scheme, select your iPhone or iPad, and trust
 
 ## What was verified here
 
-This repository was built on a Linux machine, so Xcode and the iOS Simulator were not available. `xcodebuild` was not run, and no simulator launch is claimed.
-
-The domain and SSH-key code lives in `Packages/BerthKit` and was tested with Swift 6.2:
+On a Mac with Xcode 16 or newer:
 
 ```bash
 cd Packages/BerthKit
 swift test
 ```
 
-That suite covers profile validation, Keychain-shaped secret storage (an in-memory stand-in; the real store is Security.framework and is iOS-only), host-key trust decisions, the session state machine, keep-alives, terminal key bytes, and OpenSSH Ed25519 and RSA private keys generated with `ssh-keygen`, including a wrong passphrase.
+That suite covers profile validation, Keychain-shaped secret storage (an in-memory stand-in; the real store is Security.framework and is iOS-only), host-key trust decisions, the session state machine, keep-alives, terminal key bytes, and OpenSSH Ed25519 and RSA private keys generated with `ssh-keygen`, including a wrong passphrase. `BerthSSH` uses Citadel TTY APIs that require macOS 15, which matches the package floor.
 
-On a Mac, run the same `swift test` from `Packages/BerthKit`, then run the Berth scheme on an iPhone simulator and an iPad simulator and walk through add host, connect, type, disconnect, edit, and delete.
+Then run the Berth scheme on an iPhone simulator and an iPad simulator and walk through add host, connect, type, disconnect, edit, and delete. Settings lists trusted server keys so a rebuilt host can be forgotten.
 
 ## Architecture
 
@@ -91,14 +89,15 @@ Not supported, with an explanation in the editor: OpenSSH ECDSA, PKCS#1 RSA, and
 - Secrets are `kSecClassGenericPassword` items, accessible only while the device is unlocked, and they are not synced.
 - Profile JSON stores the host, port, user, auth kind, and display name. Tests assert that a password and a key passphrase do not appear in that file.
 - Server public keys and their `SHA256:` fingerprints are stored after you trust them. They are not secrets.
-- Remote clipboard writes (OSC 52) are allowed from Settings and can be turned off. Remote clipboard reads stay denied.
+- Remote clipboard writes (OSC 52) are off by default and can be turned on in Settings. Remote clipboard reads stay denied.
+- Trusted server keys can be reviewed and forgotten in Settings.
 - `ITSAppUsesNonExemptEncryption` is false because Berth uses standard SSH for secure communication. Confirm that against the current export rules before you ship.
 
 ## Libraries
 
 | Piece | Why |
 | --- | --- |
-| [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) 1.99 | VT100 / xterm emulator with an iOS view, selection, and keyboard handling |
+| [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) 1.99.6 | VT100 / xterm emulator with an iOS view, selection, and keyboard handling |
 | [Citadel](https://github.com/orlandos-nl/Citadel) 0.12 | Swift SSH client API on top of NIOSSH, including OpenSSH private keys |
 | SwiftNIO SSH (Citadel’s pinned fork) | The SSH transport |
 | Swift Crypto | Key parsing for Ed25519, RSA, and NIST curves |

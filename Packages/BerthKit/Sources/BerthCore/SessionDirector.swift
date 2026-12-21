@@ -115,11 +115,7 @@ public actor SessionDirector: HostTrustDeciding {
             guard accepted, let stored else {
                 throw SSHTransportError.hostKeyRejected
             }
-            if pendingWasMismatch {
-                try await knownHosts.trust(stored)
-            } else {
-                try await knownHosts.trust(stored)
-            }
+            try await knownHosts.trust(stored)
         }
     }
 
@@ -199,6 +195,10 @@ public actor SessionDirector: HostTrustDeciding {
         apply(.dismissError)
     }
 
+    public func presentFailure(_ failure: SessionFailure) {
+        apply(.failed(failure))
+    }
+
     /// Called when the app returns to the foreground. A dead socket fails immediately.
     public func probeNow() async {
         guard case .connected = phase, let channel else { return }
@@ -226,9 +226,9 @@ public actor SessionDirector: HostTrustDeciding {
                     if Task.isCancelled { return }
                     continuation.yield(chunk)
                 }
-                await self.handleTransportEnd(generation: generation, error: nil)
+                self.handleTransportEnd(generation: generation, error: nil)
             } catch {
-                await self.handleTransportEnd(generation: generation, error: error)
+                self.handleTransportEnd(generation: generation, error: error)
             }
         }
     }
