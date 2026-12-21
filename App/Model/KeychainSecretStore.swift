@@ -53,7 +53,8 @@ final class KeychainSecretStore: SecretStoring, @unchecked Sendable {
     }
 }
 
-struct KeychainStoreError: Error, CustomStringConvertible {
+struct KeychainStoreError: Error, LocalizedError, CustomStringConvertible {
     var status: OSStatus
     var description: String { "The Keychain returned status \(status)." }
+    var errorDescription: String? { description }
 }

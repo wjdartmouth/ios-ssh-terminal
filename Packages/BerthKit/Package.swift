@@ -6,7 +6,7 @@ let package = Package(
     name: "BerthKit",
     platforms: [
         .iOS(.v17),
-        .macOS(.v14),
+        .macOS(.v15),
     ],
     products: [
         .library(name: "BerthCore", targets: ["BerthCore"]),

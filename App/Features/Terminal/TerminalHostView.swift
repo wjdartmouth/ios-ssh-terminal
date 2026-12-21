@@ -61,8 +61,10 @@ struct TerminalHostView: UIViewRepresentable {
             uiView.changeScrollback(scrollback)
             context.coordinator.appliedScrollback = scrollback
         }
-        if uiView.window != nil && !uiView.isFirstResponder {
-            uiView.becomeFirstResponder()
+        let blink: CursorStyle = cursorBlink ? .blinkBlock : .steadyBlock
+        if context.coordinator.appliedCursorBlink != cursorBlink {
+            uiView.setCursorStyle(blink)
+            context.coordinator.appliedCursorBlink = cursorBlink
         }
     }
 
@@ -72,7 +74,13 @@ struct TerminalHostView: UIViewRepresentable {
         view.caretColor = theme.cursor.uiColor
         view.selectedTextBackgroundColor = theme.selection.uiColor
         view.backgroundColor = theme.background.uiColor
-        view.installColors(theme.ansi.map { SwiftUI.Color(red: $0.red, green: $0.green, blue: $0.blue) })
+        view.installColors(theme.ansi.map { color in
+            SwiftTerm.Color(
+                red8: UInt16((color.red * 255).rounded()),
+                green8: UInt16((color.green * 255).rounded()),
+                blue8: UInt16((color.blue * 255).rounded())
+            )
+        })
         _ = fontSize
         _ = scrollback
     }
@@ -87,6 +95,7 @@ struct TerminalHostView: UIViewRepresentable {
         var bellEnabled: Bool
         var appliedThemeID: String?
         var appliedScrollback: Int?
+        var appliedCursorBlink: Bool?
 
         init(
             onSend: @escaping (ArraySlice<UInt8>) -> Void,
@@ -137,6 +146,10 @@ struct TerminalHostView: UIViewRepresentable {
         func clipboardCopy(source: TerminalView, content: Data) {
             guard allowRemoteClipboardWrite else { return }
             UIPasteboard.general.string = String(data: content, encoding: .utf8)
+        }
+
+        func clipboardRead(source: TerminalView) -> Data? {
+            nil
         }
 
         func bell(source: TerminalView) {

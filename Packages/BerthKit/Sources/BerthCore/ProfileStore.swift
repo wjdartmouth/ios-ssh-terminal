@@ -100,13 +100,21 @@ public actor ProfileStore {
             updatedAt: now,
             lastConnectedAt: existing?.lastConnectedAt
         )
-        try writeSecrets(draft: draft, profileID: id, previous: existing, secrets: secrets)
-        if let index = profiles.firstIndex(where: { $0.id == id }) {
-            profiles[index] = profile
-        } else {
-            profiles.append(profile)
+        let previousProfiles = profiles
+        let previousSecrets = try snapshotSecrets(profileID: id, secrets: secrets)
+        do {
+            try writeSecrets(draft: draft, profileID: id, previous: existing, secrets: secrets)
+            if let index = profiles.firstIndex(where: { $0.id == id }) {
+                profiles[index] = profile
+            } else {
+                profiles.append(profile)
+            }
+            try persist()
+        } catch {
+            profiles = previousProfiles
+            try? restoreSecrets(previousSecrets, profileID: id, secrets: secrets)
+            throw error
         }
-        try persist()
         return profile
     }
 
@@ -114,8 +122,14 @@ public actor ProfileStore {
         guard profiles.contains(where: { $0.id == id }) else {
             throw ProfileSaveError.missing
         }
+        let previous = profiles
         profiles.removeAll { $0.id == id }
-        try persist()
+        do {
+            try persist()
+        } catch {
+            profiles = previous
+            throw error
+        }
         try secrets.removeAll(profileID: id)
     }
 
@@ -138,7 +152,13 @@ public actor ProfileStore {
             }
         }
         profiles.append(copy)
-        try persist()
+        do {
+            try persist()
+        } catch {
+            profiles.removeAll { $0.id == copyID }
+            try? secrets.removeAll(profileID: copyID)
+            throw error
+        }
         return copy
     }
 
@@ -179,6 +199,23 @@ public actor ProfileStore {
             }
         }
         _ = previous
+    }
+
+    private func snapshotSecrets(profileID: UUID, secrets: any SecretStoring) throws -> [SecretKind: Data] {
+        var snapshot: [SecretKind: Data] = [:]
+        for kind in [SecretKind.password, .privateKey, .passphrase] {
+            if let data = try secrets.data(for: SecretAccount(profileID: profileID, kind: kind)) {
+                snapshot[kind] = data
+            }
+        }
+        return snapshot
+    }
+
+    private func restoreSecrets(_ snapshot: [SecretKind: Data], profileID: UUID, secrets: any SecretStoring) throws {
+        try secrets.removeAll(profileID: profileID)
+        for (kind, data) in snapshot {
+            try secrets.set(data, for: SecretAccount(profileID: profileID, kind: kind))
+        }
     }
 
     private func persist() throws {

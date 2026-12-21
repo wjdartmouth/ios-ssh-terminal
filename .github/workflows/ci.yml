@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+      - name: Test BerthKit
+        run: swift test
+        working-directory: Packages/BerthKit
+      - name: Build Berth for iOS Simulator
+        run: |
+          xcodebuild \
+            -project Berth.xcodeproj \
+            -scheme Berth \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            -skipPackagePluginValidation \
+            build \
+            CODE_SIGNING_ALLOWED=NO

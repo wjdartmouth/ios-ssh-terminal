@@ -5,9 +5,10 @@ import Observation
 @MainActor
 @Observable
 final class SessionModel {
-    let profile: HostProfile
+    private(set) var profile: HostProfile
     private let director: SessionDirector
     private let preferences: @MainActor () -> TerminalPreferences
+    private let loadProfile: () async -> HostProfile
     private let loadCredential: () async throws -> SavedCredential
     private let onConnected: (Date) async -> Void
 
@@ -36,12 +37,14 @@ final class SessionModel {
         profile: HostProfile,
         director: SessionDirector,
         preferences: @escaping @MainActor () -> TerminalPreferences,
+        loadProfile: @escaping () async -> HostProfile,
         loadCredential: @escaping () async throws -> SavedCredential,
         onConnected: @escaping (Date) async -> Void
     ) {
         self.profile = profile
         self.director = director
         self.preferences = preferences
+        self.loadProfile = loadProfile
         self.loadCredential = loadCredential
         self.onConnected = onConnected
     }
@@ -93,17 +96,37 @@ final class SessionModel {
         })
     }
 
+    func shutdown() {
+        tasks.forEach { $0.cancel() }
+        tasks.removeAll()
+        activated = false
+        Task { await director.disconnect() }
+    }
+
+    func updateProfile(_ profile: HostProfile) {
+        self.profile = profile
+    }
+
     func connect() {
         activate()
-        let request = makeRequest()
         Task {
+            let current = await loadProfile()
+            self.profile = current
             do {
                 let credential = try await loadCredential()
-                var ready = request
+                var ready = makeRequest()
+                ready.profile = current
                 ready.credential = credential
                 await director.connect(ready)
+            } catch let error as CredentialError {
+                let detail = error == .missingPassword
+                    ? "The password is missing from the Keychain."
+                    : "The private key is missing from the Keychain."
+                await director.presentFailure(SessionFailureCopy.make(kind: .invalidProfile, detail: detail))
             } catch {
-                await director.connect(request)
+                await director.presentFailure(
+                    SessionFailureCopy.make(kind: .unknown, detail: error.localizedDescription)
+                )
             }
         }
     }

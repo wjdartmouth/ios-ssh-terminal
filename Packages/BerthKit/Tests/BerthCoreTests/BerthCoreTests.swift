@@ -192,6 +192,15 @@ final class BerthCoreTests: XCTestCase {
         try await reopened.trust(changed)
         let replaced = await reopened.all()
         XCTAssertEqual(replaced, [changed])
+        try await reopened.remove(id: changed.id)
+        let emptied = await reopened.all()
+        XCTAssertTrue(emptied.isEmpty)
+    }
+
+    func testIdleFailureIsVisible() {
+        let failure = SessionFailureCopy.make(kind: .invalidProfile, detail: "The password is missing from the Keychain.")
+        let phase = SessionReducer.reduce(.idle, .failed(failure))
+        XCTAssertEqual(phase, .failed(failure))
     }
 
     func testSessionReducerLifecycle() {
@@ -269,6 +278,8 @@ final class BerthCoreTests: XCTestCase {
         XCTAssertGreaterThan(RGB.contrast(TerminalTheme.night.foreground, TerminalTheme.night.background), 4.5)
         XCTAssertGreaterThan(RGB.contrast(TerminalTheme.paper.foreground, TerminalTheme.paper.background), 4.5)
         XCTAssertGreaterThan(RGB.contrast(TerminalTheme.harbor.foreground, TerminalTheme.harbor.background), 4.5)
+        XCTAssertGreaterThan(RGB.contrast(TerminalTheme.amber.foreground, TerminalTheme.amber.background), 4.5)
+        XCTAssertFalse(TerminalPreferences.default.allowRemoteClipboardWrite)
     }
 
     func testFailureCopyIsRecoverable() {
